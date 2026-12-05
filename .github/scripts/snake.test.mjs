@@ -1,18 +1,30 @@
-// Smallest check that fails if the loop is broken: node snake.test.mjs
+// Smallest check that fails if the snake route is broken: node snake.test.mjs
 import assert from "node:assert";
-import { randomLoop } from "./snake.mjs";
+import { planWander, loopProblem } from "./snake.mjs";
+
+const fakeWeeks = (w) =>
+  Array.from({ length: w }, () =>
+    Array.from({ length: 7 }, (_, weekday) => ({ weekday, level: Math.random() < 0.55 ? 1 + Math.floor(Math.random() * 4) : 0 })),
+  );
 
 for (const w of [51, 52, 53, 54]) {
-  for (let run = 0; run < 3; run++) {
-    const p = randomLoop(w);
-    const seen = new Set(p.map((x) => x.join()));
-    assert.equal(seen.size, p.length, `w=${w}: a cell is visited twice`);
-    assert.equal(p.length, w * 7 - ((w * 7) % 2), `w=${w}: loop does not cover the grid`);
-    for (let i = 0; i < p.length; i++) {
-      const a = p[i], b = p[(i + 1) % p.length];
-      assert.equal(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 1, `w=${w}: gap between step ${i} and ${i + 1}`);
-    }
-    assert.ok(p.every(([c, r]) => c >= 0 && c < w && r >= 0 && r < 7), `w=${w}: out of grid`);
+  for (let run = 0; run < 5; run++) {
+    const { path, eats } = planWander(fakeWeeks(w));
+    assert.equal(loopProblem(path, w), null, `w=${w}: ${loopProblem(path, w)}`);
+    const cols = path.map((id) => Math.floor(id / 7));
+    const spread = (Math.max(...cols) - Math.min(...cols)) / w;
+    assert.ok(spread > 0.5, `w=${w}: the snake stays in one corner (${spread.toFixed(2)})`);
+    assert.ok(eats.size > 50, `w=${w}: the snake eats almost nothing`);
   }
-  console.log(`w=${w}: random closed loops ok`);
+  console.log(`w=${w}: routes ok`);
 }
+
+// the snake must be able to turn around and eat food again, not only sweep one way
+let reversals = 0;
+for (let run = 0; run < 5; run++) {
+  const { path } = planWander(fakeWeeks(53));
+  const cols = path.map((id) => Math.floor(id / 7));
+  for (let k = 40; k < cols.length; k++) if (Math.sign(cols[k] - cols[k - 40]) !== Math.sign(cols[k - 40] - (cols[k - 80] ?? cols[k - 40]))) reversals++;
+}
+assert.ok(reversals > 0, "the snake never turns around");
+console.log("turns around: ok");

@@ -64,9 +64,9 @@ Most of my main projects are commercial and private. I am happy to walk through 
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg?v=6">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake.svg?v=6">
-  <img alt="Contribution graph with a snake eating the contributions" src="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg?v=6" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg?v=7">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake.svg?v=7">
+  <img alt="Contribution graph with a snake eating the contributions" src="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg?v=7" width="100%">
 </picture>
 </div>
 

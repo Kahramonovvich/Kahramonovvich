@@ -1,6 +1,9 @@
-// Endless contribution snake.
-// The snake runs a closed loop over the whole contribution grid, so there is no
-// start and no end. Every contribution it passes is eaten and grows back later.
+// Endless contribution snake with a mind of its own.
+// The snake hunts contributions: it picks a random one that is lit, walks there by a
+// randomly chosen shortest route, eats it, and picks the next. Eaten contributions
+// grow back after a while, so it can turn around and eat the new ones. The walk is
+// closed into a loop (the last steps lead back to the first), so the animation has
+// no start and no end.
 // Usage in CI:  GH_TOKEN=... GH_USER=name node snake.mjs dist
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -11,6 +14,7 @@ const PAD = 24;
 const STEP_S = 0.08; // seconds per cell
 const REGROW_S = 12; // an eaten contribution comes back after this many seconds
 const SNAKE_LEN = 7;
+const WALK_STEPS = 520; // length of the hunt before it is closed into a loop
 
 const THEMES = {
   dark: {
@@ -37,80 +41,196 @@ const LEVEL = {
   FOURTH_QUARTILE: 4,
 };
 
-/**
- * Random closed loop through every cell of a grid of `w` weeks x 7 days.
- * Start from a zigzag Hamiltonian path and shuffle it with "backbite" moves
- * (the head bites a neighbour and the path is re-wired) until the head
- * touches the tail, which closes the loop. An odd grid has no such loop, so
- * its bottom-right corner is left out and stays as it is.
- * Returns [[col,row], ...], every consecutive pair (and last->first) adjacent.
- */
-export function randomLoop(w, rand = Math.random) {
-  const skip = (w * ROWS) % 2 === 1 ? (w - 1) * ROWS + (ROWS - 1) : -1;
-  const id = (c, r) => c * ROWS + r;
-  let p = [];
-  for (let c = 0; c < w; c++) {
-    for (let k = 0; k < ROWS; k++) {
-      const r = c % 2 === 0 ? k : ROWS - 1 - k;
-      if (id(c, r) !== skip) p.push(id(c, r));
-    }
-  }
-  const total = p.length;
-  const pos = new Int32Array(w * ROWS).fill(-1);
-  const index = () => p.forEach((v, i) => (pos[v] = i));
-  index();
-  const col = (v) => Math.floor(v / ROWS);
-  const row = (v) => v % ROWS;
-  const near = (a, b) => Math.abs(col(a) - col(b)) + Math.abs(row(a) - row(b)) === 1;
-  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const REGROW_STEPS = Math.round(REGROW_S / STEP_S);
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-  for (let step = 0; step < 4_000_000; step++) {
-    if (step > total * 1500 && near(p[0], p[total - 1])) {
-      return p.map((v) => [col(v), row(v)]);
-    }
-    if (rand() < 0.5) { p.reverse(); index(); } // bite from either end
-    const head = p[total - 1];
-    const [dc, dr] = DIRS[Math.floor(rand() * 4)];
-    const c = col(head) + dc, r = row(head) + dr;
-    if (c < 0 || c >= w || r < 0 || r >= ROWS || id(c, r) === skip) continue;
-    const j = pos[id(c, r)];
-    if (j === total - 2) continue; // that is the neighbour we came from
-    const tail = p.splice(j + 1).reverse();
-    p = p.concat(tail);
-    for (let i = j + 1; i < total; i++) pos[p[i]] = i;
+/** Cells are numbered column * 7 + row. */
+const cellId = (c, r) => c * ROWS + r;
+const cellCol = (id) => Math.floor(id / ROWS);
+const cellRow = (id) => id % ROWS;
+
+/** Which cells hold a contribution at the start. */
+export function foodOf(weeks) {
+  const food = new Set();
+  weeks.forEach((days, c) => days.forEach((d) => d.level > 0 && food.add(cellId(c, d.weekday))));
+  return food;
+}
+
+/** A loop is valid if neighbours are adjacent and the body never meets itself. */
+export function loopProblem(path, w) {
+  const N = path.length;
+  for (let k = 0; k < N; k++) {
+    const a = path[k], b = path[(k + 1) % N];
+    if (Math.abs(cellCol(a) - cellCol(b)) + Math.abs(cellRow(a) - cellRow(b)) !== 1) return `gap after step ${k}`;
+    if (cellCol(a) >= w) return `step ${k} is outside the grid`;
+    for (let d = 1; d < SNAKE_LEN; d++) if (path[(k - d + N) % N] === a) return `body meets itself at step ${k}`;
   }
-  throw new Error("could not close the loop");
+  return null;
+}
+
+function neighbours(id, w) {
+  const out = [];
+  for (const [dc, dr] of DIRS) {
+    const c = cellCol(id) + dc, r = cellRow(id) + dr;
+    if (c >= 0 && c < w && r >= 0 && r < ROWS) out.push(cellId(c, r));
+  }
+  return out;
+}
+
+/** Distance from `from` to every cell, walking over free cells only. */
+function distances(from, w, blocked = new Set()) {
+  const dist = new Int32Array(w * ROWS).fill(-1);
+  dist[from] = 0;
+  const queue = [from];
+  for (let i = 0; i < queue.length; i++) {
+    for (const n of neighbours(queue[i], w)) {
+      if (dist[n] === -1 && !blocked.has(n)) {
+        dist[n] = dist[queue[i]] + 1;
+        queue.push(n);
+      }
+    }
+  }
+  return dist;
+}
+
+const pick = (list, rand) => list[Math.floor(rand() * list.length)];
+
+function tryWalk(w, food, rand) {
+  const cells = w * ROWS;
+  const regrowAt = new Float64Array(cells); // step at which a cell is lit again
+  for (let i = 0; i < cells; i++) regrowAt[i] = food.has(i) ? 0 : Infinity;
+
+  const foodList = [...food];
+  const start = foodList.length ? pick(foodList, rand) : cellId(Math.floor(w / 2), 3);
+  const p = [start];
+  if (regrowAt[start] === 0) regrowAt[start] = REGROW_STEPS;
+
+  let target = -1, dist = null, lastDir = null;
+  for (let step = 1; step <= WALK_STEPS; step++) {
+    const head = p[p.length - 1];
+    if (target === -1 || target === head || regrowAt[target] > step) {
+      const lit = [];
+      for (let i = 0; i < cells; i++) if (regrowAt[i] <= step && i !== head) lit.push(i);
+      if (!lit.length) target = cellId(Math.floor(rand() * w), Math.floor(rand() * ROWS));
+      else if (rand() < 0.85) {
+        const d = (i) => Math.abs(cellCol(i) - cellCol(head)) + Math.abs(cellRow(i) - cellRow(head));
+        lit.sort((a, b) => d(a) - d(b));
+        target = pick(lit.slice(0, 8), rand);
+      } else target = pick(lit, rand);
+      dist = distances(target, w);
+    }
+
+    const blocked = new Set(p.slice(-(SNAKE_LEN - 1)));
+    if (step > WALK_STEPS - 3 * SNAKE_LEN) for (const x of p.slice(0, SNAKE_LEN)) blocked.add(x);
+    const free = neighbours(head, w).filter((n) => !blocked.has(n));
+    if (!free.length) return null;
+
+    const best = Math.min(...free.map((n) => dist[n]));
+    let options = free.filter((n) => dist[n] === best);
+    if (rand() < 0.1) options = free; // now and then wander off the shortest way
+    const straight = options.filter((n) => lastDir && cellCol(n) - cellCol(head) === lastDir[0] && cellRow(n) - cellRow(head) === lastDir[1]);
+    const next = straight.length && rand() < 0.4 ? straight[0] : pick(options, rand);
+
+    lastDir = [cellCol(next) - cellCol(head), cellRow(next) - cellRow(head)];
+    p.push(next);
+    if (regrowAt[next] <= step) regrowAt[next] = step + REGROW_STEPS;
+  }
+
+  // lead the snake back to where it started, so the loop closes smoothly
+  const first = new Set(p.slice(0, SNAKE_LEN));
+  const blocked = new Set([...p.slice(-(SNAKE_LEN - 1)), ...first]);
+  const head = p[p.length - 1];
+  blocked.delete(head);
+  const goals = neighbours(p[0], w).filter((g) => !first.has(g));
+  const d = distances(head, w, blocked);
+  const reachable = goals.filter((g) => d[g] >= 0);
+  if (!reachable.length) return null;
+  const nearest = Math.min(...reachable.map((g) => d[g]));
+  let cur = pick(reachable.filter((g) => d[g] === nearest), rand);
+  const back = [];
+  while (cur !== head) {
+    back.push(cur);
+    cur = pick(neighbours(cur, w).filter((n) => d[n] === d[cur] - 1), rand);
+  }
+  return p.concat(back.reverse());
+}
+
+/** Plan the whole animation: the route and when each contribution is eaten. */
+export function planWander(weeks, rand = Math.random) {
+  const w = weeks.length;
+  const food = foodOf(weeks);
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const path = tryWalk(w, food, rand);
+    if (path && !loopProblem(path, w)) return { path, eats: eatSteps(path, food) };
+  }
+  throw new Error("could not plan a snake route");
+}
+
+/** For every contribution: at which steps of the loop it is eaten (steady state). */
+function eatSteps(path, food) {
+  const N = path.length;
+  const regrowAt = new Map([...food].map((id) => [id, 0]));
+  const eats = new Map();
+  for (let lap = 0; lap < 3; lap++) {
+    for (let k = 0; k < N; k++) {
+      const id = path[k], t = lap * N + k;
+      if (food.has(id) && regrowAt.get(id) <= t) {
+        regrowAt.set(id, t + REGROW_STEPS);
+        if (lap === 2) eats.set(id, [...(eats.get(id) || []), k]);
+      }
+    }
+  }
+  return eats;
 }
 
 const f = (n) => +n.toFixed(3);
 
-export function render(weeks, theme, path) {
+/** CSS keyframes that blank a cell after it is eaten and light it again later. */
+function cellFrames(ks, N) {
+  const empty = [];
+  for (const k of ks) {
+    const e = k + REGROW_STEPS;
+    if (e <= N) empty.push([k, e]);
+    else empty.push([k, N], [0, e - N]);
+  }
+  empty.sort((a, b) => a[0] - b[0]);
+  const pct = (t) => f((t / N) * 100);
+  const startsEmpty = empty.length && empty[0][0] === 0;
+  let out = `0%{fill:var(${startsEmpty ? "--ce" : "--col"})}`;
+  for (const [s, e] of empty) {
+    if (s > 0) out += `${f(pct(s) - 0.01)}%{fill:var(--col)}${pct(s)}%{fill:var(--ce)}`;
+    if (e < N) out += `${f(pct(e) - 0.01)}%{fill:var(--ce)}${pct(e)}%{fill:var(--col)}`;
+  }
+  const endsEmpty = empty.length && empty[empty.length - 1][1] >= N;
+  return out + `100%{fill:var(${endsEmpty ? "--ce" : "--col"})}`;
+}
+
+export function render(weeks, theme, plan) {
   const w = weeks.length;
+  const { path: ids, eats } = plan;
+  const path = ids.map((id) => [cellCol(id), cellRow(id)]);
   const N = path.length;
   const T = f(N * STEP_S);
-  const regrowPct = f((REGROW_S / T) * 100);
 
   const gridW = w * PITCH - (PITCH - CELL);
   const gridH = ROWS * PITCH - (PITCH - CELL);
   const vbX = -PAD, vbY = -PAD, vbW = gridW + PAD * 2, vbH = gridH + PAD * 2;
 
-  const visitStep = new Map(path.map(([c, r], i) => [c + "," + r, i]));
-
   let css = `:root{--ce:${theme.levels[0]}}`;
   css += `.c{width:${CELL}px;height:${CELL}px;rx:2px;shape-rendering:geometricPrecision}`;
-  css += `.e{animation:e ${T}s linear infinite}`;
-  css += `@keyframes e{0%,${regrowPct}%{fill:var(--ce)}${f(regrowPct + 0.01)}%,100%{fill:var(--col)}}`;
 
   let cells = "";
+  let n = 0;
   for (let c = 0; c < w; c++) {
     for (const day of weeks[c]) {
       const r = day.weekday;
-      const lvl = day.level;
-      const color = theme.levels[lvl];
+      const color = theme.levels[day.level];
       const x = c * PITCH, y = r * PITCH;
-      const step = visitStep.get(c + "," + r);
-      if (lvl > 0 && step !== undefined) {
-        cells += `<rect class="c e" x="${x}" y="${y}" style="--col:${color};fill:${color};animation-delay:${f(step * STEP_S)}s"/>`;
+      const ks = eats.get(cellId(c, r));
+      if (day.level > 0 && ks) {
+        css += `@keyframes c${n}{${cellFrames(ks, N)}}`;
+        cells += `<rect class="c" x="${x}" y="${y}" style="--col:${color};fill:${color};animation:c${n} ${T}s linear infinite"/>`;
+        n++;
       } else {
         cells += `<rect class="c" x="${x}" y="${y}" fill="${color}"/>`;
       }
@@ -135,10 +255,8 @@ export function render(weeks, theme, path) {
     }
     css += `@keyframes s${i}{${frames.join("")}}`;
     css += `.s${i}{width:${size}px;height:${size}px;rx:${f(size / 3)}px;fill:${theme.snake};animation:s${i} ${T}s linear infinite}`;
-    segs += `<rect class="s${i}"/>`;
+    segs = `<rect class="s${i}"/>` + segs; // tail first, so the head stays on top
   }
-  // draw the tail first so the head stays on top
-  segs = segs.split("<rect").slice(1).reverse().map((s) => "<rect" + s).join("");
 
   return (
     `<svg viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" xmlns="http://www.w3.org/2000/svg">` +
@@ -167,8 +285,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replaceAll("\\",
   const { GH_TOKEN, GH_USER } = process.env;
   if (!GH_TOKEN || !GH_USER) throw new Error("GH_TOKEN and GH_USER are required");
   const weeks = await fetchWeeks(GH_USER, GH_TOKEN);
+  const plan = planWander(weeks); // one route, shared by the dark and light pictures
   mkdirSync(out, { recursive: true });
-  const path = randomLoop(weeks.length); // one route, shared by the dark and light pictures
-  for (const t of Object.values(THEMES)) writeFileSync(`${out}/${t.file}`, render(weeks, t, path));
-  console.log(`weeks=${weeks.length}, wrote ${Object.keys(THEMES).length} files to ${out}`);
+  for (const t of Object.values(THEMES)) writeFileSync(`${out}/${t.file}`, render(weeks, t, plan));
+  console.log(`weeks=${weeks.length}, steps=${plan.path.length}, wrote ${Object.keys(THEMES).length} files to ${out}`);
 }
