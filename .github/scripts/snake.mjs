@@ -37,30 +37,55 @@ const LEVEL = {
   FOURTH_QUARTILE: 4,
 };
 
-/** Closed loop over a grid of `w` weeks x 7 days: [[col,row], ...]. */
-export function loopPath(w) {
-  const p = [];
-  const zigTo = w % 2 === 0 ? w - 1 : w - 3;
-  for (let c = 0; c <= zigTo; c++) {
-    if (c % 2 === 0) for (let r = 1; r < ROWS; r++) p.push([c, r]);
-    else for (let r = ROWS - 1; r >= 1; r--) p.push([c, r]);
+/**
+ * Random closed loop through every cell of a grid of `w` weeks x 7 days.
+ * Start from a zigzag Hamiltonian path and shuffle it with "backbite" moves
+ * (the head bites a neighbour and the path is re-wired) until the head
+ * touches the tail, which closes the loop. An odd grid has no such loop, so
+ * its bottom-right corner is left out and stays as it is.
+ * Returns [[col,row], ...], every consecutive pair (and last->first) adjacent.
+ */
+export function randomLoop(w, rand = Math.random) {
+  const skip = (w * ROWS) % 2 === 1 ? (w - 1) * ROWS + (ROWS - 1) : -1;
+  const id = (c, r) => c * ROWS + r;
+  let p = [];
+  for (let c = 0; c < w; c++) {
+    for (let k = 0; k < ROWS; k++) {
+      const r = c % 2 === 0 ? k : ROWS - 1 - k;
+      if (id(c, r) !== skip) p.push(id(c, r));
+    }
   }
-  if (w % 2 === 0) {
-    for (let c = w - 1; c >= 0; c--) p.push([c, 0]);
-  } else {
-    // last two columns as a 2-wide block, then back along the top row
-    const a = w - 2, b = w - 1;
-    p.push([a, 6], [b, 6], [b, 5], [a, 5], [a, 4], [b, 4], [b, 3], [a, 3], [a, 2], [b, 2], [b, 1], [b, 0]);
-    for (let c = a; c >= 0; c--) p.push([c, 0]);
+  const total = p.length;
+  const pos = new Int32Array(w * ROWS).fill(-1);
+  const index = () => p.forEach((v, i) => (pos[v] = i));
+  index();
+  const col = (v) => Math.floor(v / ROWS);
+  const row = (v) => v % ROWS;
+  const near = (a, b) => Math.abs(col(a) - col(b)) + Math.abs(row(a) - row(b)) === 1;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  for (let step = 0; step < 4_000_000; step++) {
+    if (step > total * 1500 && near(p[0], p[total - 1])) {
+      return p.map((v) => [col(v), row(v)]);
+    }
+    if (rand() < 0.5) { p.reverse(); index(); } // bite from either end
+    const head = p[total - 1];
+    const [dc, dr] = DIRS[Math.floor(rand() * 4)];
+    const c = col(head) + dc, r = row(head) + dr;
+    if (c < 0 || c >= w || r < 0 || r >= ROWS || id(c, r) === skip) continue;
+    const j = pos[id(c, r)];
+    if (j === total - 2) continue; // that is the neighbour we came from
+    const tail = p.splice(j + 1).reverse();
+    p = p.concat(tail);
+    for (let i = j + 1; i < total; i++) pos[p[i]] = i;
   }
-  return p;
+  throw new Error("could not close the loop");
 }
 
 const f = (n) => +n.toFixed(3);
 
-export function render(weeks, theme) {
+export function render(weeks, theme, path) {
   const w = weeks.length;
-  const path = loopPath(w);
   const N = path.length;
   const T = f(N * STEP_S);
   const regrowPct = f((REGROW_S / T) * 100);
@@ -143,6 +168,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replaceAll("\\",
   if (!GH_TOKEN || !GH_USER) throw new Error("GH_TOKEN and GH_USER are required");
   const weeks = await fetchWeeks(GH_USER, GH_TOKEN);
   mkdirSync(out, { recursive: true });
-  for (const t of Object.values(THEMES)) writeFileSync(`${out}/${t.file}`, render(weeks, t));
+  const path = randomLoop(weeks.length); // one route, shared by the dark and light pictures
+  for (const t of Object.values(THEMES)) writeFileSync(`${out}/${t.file}`, render(weeks, t, path));
   console.log(`weeks=${weeks.length}, wrote ${Object.keys(THEMES).length} files to ${out}`);
 }
