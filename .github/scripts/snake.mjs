@@ -14,7 +14,7 @@ const PAD = 24;
 const STEP_S = 0.08; // seconds per cell
 const REGROW_S = 12; // an eaten contribution comes back after this many seconds
 const SNAKE_LEN = 7;
-const WALK_STEPS = 520; // length of the hunt before it is closed into a loop
+const WALK_STEPS = 3200; // ~4 minutes of hunting (many different "laps") before the loop is closed
 
 const THEMES = {
   dark: {
