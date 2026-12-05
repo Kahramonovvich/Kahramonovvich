@@ -60,18 +60,6 @@ Most of my main projects are commercial and private. I am happy to walk through 
 
 <br>
 
-## Contributions
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake.svg">
-  <img alt="Contribution graph with a snake eating the contributions" src="https://raw.githubusercontent.com/Kahramonovvich/Kahramonovvich/output/snake-dark.svg" width="100%">
-</picture>
-</div>
-
-<br>
-
 ## Languages
 
 Uzbek: native · Russian: B1 · English: A2, I read and write technical English and use a translator in conversation, improving every day.
