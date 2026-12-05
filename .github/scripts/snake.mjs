@@ -49,12 +49,17 @@ const cellId = (c, r) => c * ROWS + r;
 const cellCol = (id) => Math.floor(id / ROWS);
 const cellRow = (id) => id % ROWS;
 
-/** Which cells hold a contribution at the start. */
+/** Which cells hold a contribution at the start: cell id -> level (1..4). */
 export function foodOf(weeks) {
-  const food = new Set();
-  weeks.forEach((days, c) => days.forEach((d) => d.level > 0 && food.add(cellId(c, d.weekday))));
+  const food = new Map();
+  weeks.forEach((days, c) => days.forEach((d) => d.level > 0 && food.set(cellId(c, d.weekday), d.level)));
   return food;
 }
+
+// How much the snake wants a cell: the greener it is (more deploys that day), the more it wants it.
+const APPETITE = [0, 1, 6, 36, 216];
+// ...and a far cell is less tempting than a near one.
+const appetite = (level, distance) => APPETITE[level] / (1 + distance / 20);
 
 /** A loop is valid if neighbours are adjacent and the body never meets itself. */
 export function loopProblem(path, w) {
@@ -77,21 +82,26 @@ function neighbours(id, w) {
   return out;
 }
 
-/** Distance from `from` to every cell, walking over free cells only. */
-function distances(from, w, blocked = new Set()) {
-  const dist = new Int32Array(w * ROWS).fill(-1);
+/** Cost of walking to `from` from every cell, over free cells only. A cell may cost less than 1 (greener = cheaper). */
+function distances(from, w, blocked = new Set(), cost = () => 1) {
+  const dist = new Float64Array(w * ROWS).fill(-1);
   dist[from] = 0;
   const queue = [from];
   for (let i = 0; i < queue.length; i++) {
-    for (const n of neighbours(queue[i], w)) {
-      if (dist[n] === -1 && !blocked.has(n)) {
-        dist[n] = dist[queue[i]] + 1;
+    const m = queue[i];
+    for (const n of neighbours(m, w)) {
+      const d = dist[m] + cost(m);
+      if (!blocked.has(n) && (dist[n] === -1 || d < dist[n] - 1e-9)) {
+        dist[n] = d;
         queue.push(n);
       }
     }
   }
   return dist;
 }
+
+// Walking over a green day is "cheaper", so the snake likes to cross the bright places on its way.
+const STEP_COST = [1, 0.9, 0.7, 0.5, 0.3];
 
 const pick = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -100,7 +110,7 @@ function tryWalk(w, food, rand) {
   const regrowAt = new Float64Array(cells); // step at which a cell is lit again
   for (let i = 0; i < cells; i++) regrowAt[i] = food.has(i) ? 0 : Infinity;
 
-  const foodList = [...food];
+  const foodList = [...food.keys()];
   const start = foodList.length ? pick(foodList, rand) : cellId(Math.floor(w / 2), 3);
   const p = [start];
   if (regrowAt[start] === 0) regrowAt[start] = REGROW_STEPS;
@@ -112,12 +122,18 @@ function tryWalk(w, food, rand) {
       const lit = [];
       for (let i = 0; i < cells; i++) if (regrowAt[i] <= step && i !== head) lit.push(i);
       if (!lit.length) target = cellId(Math.floor(rand() * w), Math.floor(rand() * ROWS));
-      else if (rand() < 0.85) {
-        const d = (i) => Math.abs(cellCol(i) - cellCol(head)) + Math.abs(cellRow(i) - cellRow(head));
-        lit.sort((a, b) => d(a) - d(b));
-        target = pick(lit.slice(0, 8), rand);
-      } else target = pick(lit, rand);
-      dist = distances(target, w);
+      else {
+        // random choice, but the greenest (and nearest) cells are far more likely
+        const manhattan = (i) => Math.abs(cellCol(i) - cellCol(head)) + Math.abs(cellRow(i) - cellRow(head));
+        const weights = lit.map((i) => appetite(food.get(i), manhattan(i)));
+        let roll = rand() * weights.reduce((a, b) => a + b, 0);
+        target = lit[lit.length - 1];
+        for (let k = 0; k < lit.length; k++) {
+          roll -= weights[k];
+          if (roll <= 0) { target = lit[k]; break; }
+        }
+      }
+      dist = distances(target, w, new Set(), (i) => STEP_COST[food.get(i) || 0]);
     }
 
     const blocked = new Set(p.slice(-(SNAKE_LEN - 1)));
@@ -125,8 +141,9 @@ function tryWalk(w, food, rand) {
     const free = neighbours(head, w).filter((n) => !blocked.has(n));
     if (!free.length) return null;
 
-    const best = Math.min(...free.map((n) => dist[n]));
-    let options = free.filter((n) => dist[n] === best);
+    const score = (n) => STEP_COST[food.get(n) || 0] + dist[n];
+    const best = Math.min(...free.map(score));
+    let options = free.filter((n) => score(n) <= best + 0.35);
     if (rand() < 0.1) options = free; // now and then wander off the shortest way
     const straight = options.filter((n) => lastDir && cellCol(n) - cellCol(head) === lastDir[0] && cellRow(n) - cellRow(head) === lastDir[1]);
     const next = straight.length && rand() < 0.4 ? straight[0] : pick(options, rand);
@@ -169,7 +186,7 @@ export function planWander(weeks, rand = Math.random) {
 /** For every contribution: at which steps of the loop it is eaten (steady state). */
 function eatSteps(path, food) {
   const N = path.length;
-  const regrowAt = new Map([...food].map((id) => [id, 0]));
+  const regrowAt = new Map([...food.keys()].map((id) => [id, 0]));
   const eats = new Map();
   for (let lap = 0; lap < 3; lap++) {
     for (let k = 0; k < N; k++) {

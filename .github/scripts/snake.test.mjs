@@ -28,3 +28,22 @@ for (let run = 0; run < 5; run++) {
 }
 assert.ok(reversals > 0, "the snake never turns around");
 console.log("turns around: ok");
+
+// the greener a day, the more the snake spends time on it
+{
+  const w = 53;
+  const stepsPerLevel = [0, 0, 0, 0, 0], cellsPerLevel = [0, 0, 0, 0, 0];
+  for (let run = 0; run < 8; run++) {
+    const weeks = fakeWeeks(w);
+    const { path } = planWander(weeks);
+    const visits = new Map();
+    for (const id of path) visits.set(id, (visits.get(id) || 0) + 1);
+    weeks.forEach((days, c) => days.forEach((d) => {
+      cellsPerLevel[d.level]++;
+      stepsPerLevel[d.level] += visits.get(c * 7 + d.weekday) || 0;
+    }));
+  }
+  const rate = (l) => stepsPerLevel[l] / cellsPerLevel[l];
+  assert.ok(rate(4) > rate(1) * 1.3, `bright days are not preferred: level 4 ${rate(4).toFixed(2)} vs level 1 ${rate(1).toFixed(2)} visits per cell`);
+  console.log(`visits per cell by level: ${[0, 1, 2, 3, 4].map((l) => rate(l).toFixed(2)).join(", ")}`);
+}
