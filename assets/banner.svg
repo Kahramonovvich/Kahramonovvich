@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Furqat Yusupov, Frontend Developer">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="0.6" stop-color="#0d1f33"/>
+      <stop offset="1" stop-color="#0f3a4a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="glow" cx="0.85" cy="0.1" r="0.7">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="320" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#glow)"/>
+
+  <!-- code-window motif on the right -->
+  <g transform="translate(790 58)" font-family="Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15">
+    <rect width="340" height="204" rx="12" fill="#0a1020" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.12"/>
+    <circle cx="22" cy="22" r="5" fill="#475569"/>
+    <circle cx="40" cy="22" r="5" fill="#475569"/>
+    <circle cx="58" cy="22" r="5" fill="#475569"/>
+    <text x="24" y="66" fill="#7dd3fc">const</text>
+    <text x="74" y="66" fill="#e2e8f0">me</text>
+    <text x="100" y="66" fill="#94a3b8">= {</text>
+    <text x="44" y="94" fill="#94a3b8">role:</text>
+    <text x="92" y="94" fill="#5eead4">"Frontend"</text><text x="170" y="94" fill="#94a3b8">,</text>
+    <text x="44" y="122" fill="#94a3b8">stack:</text>
+    <text x="102" y="122" fill="#5eead4">"React, Next.js"</text><text x="226" y="122" fill="#94a3b8">,</text>
+    <text x="44" y="150" fill="#94a3b8">city:</text>
+    <text x="92" y="150" fill="#5eead4">"Tashkent"</text><text x="170" y="150" fill="#94a3b8">,</text>
+    <text x="24" y="178" fill="#94a3b8">}</text>
+  </g>
+
+  <g font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="70" y="108" font-size="20" font-weight="600" fill="#5eead4" letter-spacing="3">FRONTEND DEVELOPER</text>
+    <text x="68" y="184" font-size="68" font-weight="700" fill="#f8fafc">Furqat Yusupov</text>
+    <rect x="70" y="208" width="120" height="5" rx="2.5" fill="url(#accent)"/>
+    <text x="70" y="256" font-size="22" fill="#cbd5e1">React · Next.js · React Native · From Figma to production</text>
+  </g>
+</svg>
